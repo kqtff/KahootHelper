@@ -24,6 +24,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_AUTOTAP, false)
         set(v) = sp.edit().putBoolean(KEY_AUTOTAP, v).apply()
 
+    /** Watch the screen and answer each new question without tapping the button. */
+    var autoDetect: Boolean
+        get() = sp.getBoolean(KEY_AUTO_DETECT, false)
+        set(v) = sp.edit().putBoolean(KEY_AUTO_DETECT, v).apply()
+
     /** Which script the on-screen text is in: "latin", "ja", "zh" or "ko". */
     var ocrLanguage: String
         get() = sp.getString(KEY_OCR, "latin") ?: "latin"
@@ -89,5 +94,6 @@ class Prefs(context: Context) {
         private const val KEY_API = "groq_api_key"
         private const val KEY_MODEL = "groq_model"
         private const val KEY_AUTOTAP = "auto_tap"
+        const val KEY_AUTO_DETECT = "auto_detect"
     }
 }

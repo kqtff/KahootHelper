@@ -125,6 +125,9 @@ class OverlayService : Service() {
         startCapture()
         showBubble()
         running = true
+        val prefs = Prefs(this)
+        prefs.sp.registerOnSharedPreferenceChangeListener(prefsListener)
+        setAutoDetect(prefs.autoDetect, announce = false)
         return START_NOT_STICKY
     }
 
@@ -231,24 +234,40 @@ class OverlayService : Service() {
         var startX = 0
         var startY = 0
         var dragging = false
+        var longPressed = false
+        val longPress = Runnable {
+            longPressed = true
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            val prefs = Prefs(this)
+            prefs.autoDetect = !prefs.autoDetect // the prefs listener switches the mode
+        }
         view.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.rawX; downY = e.rawY
                     startX = params.x; startY = params.y
                     dragging = false
+                    longPressed = false
+                    main.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - downX
                     val dy = e.rawY - downY
-                    if (!dragging && (abs(dx) > slop || abs(dy) > slop)) dragging = true
+                    if (!dragging && (abs(dx) > slop || abs(dy) > slop)) {
+                        dragging = true
+                        main.removeCallbacks(longPress)
+                    }
                     if (dragging) {
                         params.x = startX + dx.toInt()
                         params.y = startY + dy.toInt()
                         wm.updateViewLayout(view, params)
                     }
                 }
-                MotionEvent.ACTION_UP -> if (!dragging) onBubbleTapped()
+                MotionEvent.ACTION_UP -> {
+                    main.removeCallbacks(longPress)
+                    if (!dragging && !longPressed) onBubbleTapped()
+                }
+                MotionEvent.ACTION_CANCEL -> main.removeCallbacks(longPress)
             }
             true
         }
@@ -286,6 +305,31 @@ class OverlayService : Service() {
         }
         val w = bmp.width
         val h = bmp.height
+        readText(prefs, bmp,
+            onSuccess = { blocks ->
+                if (blocks.isEmpty()) {
+                    setBusy(false)
+                    showMessage(
+                        "No text found on screen. If the quiz isn't in English, pick its language in the app.",
+                        isError = true
+                    )
+                } else {
+                    // Don't ask again automatically about the screen we just answered by hand.
+                    lastHandledSig = signature(blocks)
+                    showThinking()
+                    askAi(prefs, blocks, w, h, auto = false)
+                }
+            },
+            onFailure = { e ->
+                setBusy(false)
+                showMessage("Text recognition failed: ${e.message}", isError = true)
+            })
+    }
+
+    /** OCR the bitmap (recycled afterwards) into numbered text blocks. */
+    private fun readText(
+        prefs: Prefs, bmp: Bitmap, onSuccess: (List<TextBlock>) -> Unit, onFailure: (Exception) -> Unit,
+    ) {
         recognizerFor(prefs.ocrLanguage).process(InputImage.fromBitmap(bmp, 0))
             .addOnSuccessListener { result ->
                 bmp.recycle()
@@ -294,26 +338,114 @@ class OverlayService : Service() {
                     val text = b.text.trim()
                     if (text.isEmpty()) null else box to text
                 }.mapIndexed { i, (box, text) -> TextBlock(i, text, box) }
-
-                if (blocks.isEmpty()) {
-                    setBusy(false)
-                    showMessage(
-                        "No text found on screen. If the quiz isn't in English, pick its language in the app.",
-                        isError = true
-                    )
-                    return@addOnSuccessListener
-                }
-                showPanel(null, "Thinking…", "Asking the AI about this question", null, HighlightView.Kind.INFO, 30_000)
-                askAi(prefs, blocks, w, h)
+                onSuccess(blocks)
             }
             .addOnFailureListener { e ->
                 bmp.recycle()
-                setBusy(false)
-                showMessage("Text recognition failed: ${e.message}", isError = true)
+                onFailure(e)
             }
     }
 
-    private fun askAi(prefs: Prefs, blocks: List<TextBlock>, w: Int, h: Int) {
+    private fun showThinking() =
+        showPanel(null, "Thinking…", "Asking the AI about this question", null, HighlightView.Kind.INFO, 30_000)
+
+    // ---------- Auto-detect ----------
+
+    private var autoOn = false
+    private var lastHandledSig: Set<String>? = null
+    private var pendingSig: Set<String>? = null
+    private val autoTick = Runnable { autoScan() }
+
+    private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+        if (key == Prefs.KEY_AUTO_DETECT) main.post { setAutoDetect(sp.getBoolean(Prefs.KEY_AUTO_DETECT, false), announce = true) }
+    }
+
+    private fun setAutoDetect(on: Boolean, announce: Boolean) {
+        if (on == autoOn && !announce) return
+        autoOn = on
+        bubble?.setImageResource(if (on) R.drawable.bubble_auto else R.drawable.bubble)
+        main.removeCallbacks(autoTick)
+        lastHandledSig = null
+        pendingSig = null
+        if (on) main.postDelayed(autoTick, 600)
+        if (announce) {
+            Toast.makeText(
+                this,
+                if (on) "Auto-detect ON: new questions are answered by themselves" else "Auto-detect OFF",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private fun scheduleScan(delayMs: Long = AUTO_INTERVAL_MS) {
+        main.removeCallbacks(autoTick)
+        if (autoOn) main.postDelayed(autoTick, delayMs)
+    }
+
+    /**
+     * One auto-detect step: read the screen; if it shows a new question with its answers, and the
+     * same screen is still there on the next step (so it has finished animating in), ask the AI.
+     */
+    private fun autoScan() {
+        if (!autoOn) return
+        val prefs = Prefs(this)
+        // Pause while working, or while our own card is on screen (its text would confuse the reader).
+        if (busy || highlight != null || prefs.apiKey.isBlank()) {
+            scheduleScan()
+            return
+        }
+        val bmp = grabScreen() ?: run { scheduleScan(); return }
+        val w = bmp.width
+        val h = bmp.height
+        readText(prefs, bmp,
+            onSuccess = { blocks ->
+                if (!autoOn || busy || highlight != null) {
+                    scheduleScan()
+                    return@readText
+                }
+                val sig = signature(blocks)
+                val handled = lastHandledSig
+                val pending = pendingSig
+                when {
+                    !looksLikeQuestion(blocks, h) -> pendingSig = null
+                    handled != null && similar(handled, sig) -> pendingSig = null
+                    pending == null || !similar(pending, sig) -> pendingSig = sig
+                    else -> {
+                        lastHandledSig = sig
+                        pendingSig = null
+                        setBusy(true)
+                        showThinking()
+                        askAi(prefs, blocks, w, h, auto = true)
+                        return@readText // askAi schedules the next scan when it's done
+                    }
+                }
+                scheduleScan()
+            },
+            onFailure = { scheduleScan() })
+    }
+
+    /** Text that identifies a screen, ignoring things that tick (timer, score). */
+    private fun signature(blocks: List<TextBlock>): Set<String> =
+        blocks.map { it.text.lowercase().replace(Regex("\\s+"), " ").trim() }
+            .filter { t -> t.length >= 2 && t.any { it.isLetter() } }
+            .toSet()
+
+    private fun similar(a: Set<String>, b: Set<String>): Boolean {
+        if (a.isEmpty() && b.isEmpty()) return true
+        val inter = a.intersect(b).size.toDouble()
+        val union = a.union(b).size.toDouble()
+        return inter / union >= 0.6
+    }
+
+    /** A question screen has some text up top and at least two answer tiles in the lower part. */
+    private fun looksLikeQuestion(blocks: List<TextBlock>, screenH: Int): Boolean {
+        val meaningful = blocks.filter { b -> b.text.trim().length >= 1 && b.text.any { it.isLetterOrDigit() } }
+        if (meaningful.size < 3) return false
+        val lower = meaningful.count { it.box.centerY() > screenH * 0.45 }
+        return lower >= 2
+    }
+
+    private fun askAi(prefs: Prefs, blocks: List<TextBlock>, w: Int, h: Int, auto: Boolean) {
         val client = GroqClient(prefs.apiKey, prefs.model)
         val autoTap = prefs.autoTap
         network.execute {
@@ -325,10 +457,14 @@ class OverlayService : Service() {
             val footer = usageLine(client.lastLimits)
             main.post {
                 setBusy(false)
-                result.fold(
-                    onSuccess = { handleAnswer(it, blocks, autoTap, footer) },
-                    onFailure = { showMessage(it.message ?: "Request failed", isError = true) }
-                )
+                val ans = result.getOrNull()
+                when {
+                    // Auto-detect guessed wrong (not a question screen): stay quiet.
+                    auto && ans != null && ans.answerId < 0 -> removeHighlight()
+                    ans != null -> handleAnswer(ans, blocks, autoTap, footer)
+                    else -> showMessage(result.exceptionOrNull()?.message ?: "Request failed", isError = true)
+                }
+                if (auto) scheduleScan()
             }
         }
     }
@@ -383,7 +519,11 @@ class OverlayService : Service() {
 
     private fun showPanel(
         target: Rect?, title: String, body: String?, footer: String?, kind: HighlightView.Kind,
-        durationMs: Long = if (kind == HighlightView.Kind.ERROR) 5000 else 9000,
+        durationMs: Long = when {
+            kind == HighlightView.Kind.ERROR -> 5000
+            autoOn -> 4000
+            else -> 9000
+        },
     ) {
         removeHighlight()
         val params = WindowManager.LayoutParams(
@@ -437,7 +577,7 @@ class OverlayService : Service() {
         else @Suppress("DEPRECATION") Notification.Builder(this)
         return b.setSmallIcon(R.drawable.bolt)
             .setContentTitle("Kahoot Helper is running")
-            .setContentText("Tap the floating button on a question.")
+            .setContentText("Tap ⚡ on a question. Long-press ⚡ for auto-detect.")
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .setOngoing(true)
@@ -446,6 +586,9 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         running = false
+        main.removeCallbacks(autoTick)
+        autoOn = false
+        Prefs(this).sp.unregisterOnSharedPreferenceChangeListener(prefsListener)
         removeHighlight()
         bubble?.let { runCatching { wm.removeView(it) } }
         bubble = null
@@ -471,6 +614,7 @@ class OverlayService : Service() {
         const val ACTION_STOP = "com.kqtff.kahoothelper.STOP"
         private const val CHANNEL_ID = "overlay"
         private const val NOTIF_ID = 1
+        private const val AUTO_INTERVAL_MS = 700L
 
         @Volatile
         var running = false

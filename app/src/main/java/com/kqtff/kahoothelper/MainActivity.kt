@@ -21,6 +21,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
@@ -53,6 +54,8 @@ class MainActivity : AppCompatActivity() {
     private var ocrIndex = 0
     private lateinit var modeGroup: MaterialButtonToggleGroup
     private lateinit var modeHint: TextView
+    private lateinit var autoDetect: MaterialSwitch
+    private lateinit var autoDetectHint: TextView
 
     private lateinit var permOverlay: TextView
     private lateinit var permOverlayButton: MaterialButton
@@ -98,6 +101,8 @@ class MainActivity : AppCompatActivity() {
         ocrLanguage = findViewById(R.id.ocrLanguage)
         modeGroup = findViewById(R.id.modeGroup)
         modeHint = findViewById(R.id.modeHint)
+        autoDetect = findViewById(R.id.autoDetectSwitch)
+        autoDetectHint = findViewById(R.id.autoDetectHint)
         permOverlay = findViewById(R.id.permOverlay)
         permOverlayButton = findViewById(R.id.permOverlayButton)
         permTapRow = findViewById(R.id.permTapRow)
@@ -124,6 +129,13 @@ class MainActivity : AppCompatActivity() {
         modeGroup.check(if (prefs.autoTap) R.id.modeAutoTap else R.id.modeHighlight)
         modeGroup.addOnButtonCheckedListener { _, _, _ ->
             save()
+            refreshStatus()
+        }
+
+        // Auto-detect. Also toggled by long-pressing the floating button, so refreshStatus keeps it in sync.
+        autoDetect.isChecked = prefs.autoDetect
+        autoDetect.setOnCheckedChangeListener { _, checked ->
+            if (prefs.autoDetect != checked) prefs.autoDetect = checked
             refreshStatus()
         }
 
@@ -260,6 +272,22 @@ class MainActivity : AppCompatActivity() {
         val autoTap = modeGroup.checkedButtonId == R.id.modeAutoTap
         modeHint.text = if (autoTap) "The app taps the answer for you. Needs the Accessibility permission below."
         else "A green frame shows the answer, and you tap it yourself."
+
+        val auto = prefs.autoDetect
+        if (autoDetect.isChecked != auto) autoDetect.isChecked = auto
+        autoDetectHint.text = when {
+            auto && autoTap -> "Hands-free: each new question is read and answered by itself. " +
+                "Long-press the ⚡ button to turn this on or off."
+            auto -> "Each new question is read by itself and the answer is highlighted. " +
+                "Pick Auto-tap above to have it tapped too. Long-press ⚡ to turn this on or off."
+            else -> "Off: tap the ⚡ button on each question. " +
+                "Turn on to answer new questions automatically (uses 1 request per question)."
+        }
+        startHint.text = when {
+            running && auto -> "Auto-detect is on. Open Kahoot and let it play"
+            running -> "Open Kahoot and tap the ⚡ button on a question"
+            else -> startHint.text
+        }
 
         val overlayOk = Settings.canDrawOverlays(this)
         setPermRow(permOverlay, permOverlayButton, "Display over other apps", overlayOk)

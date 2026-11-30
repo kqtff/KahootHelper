@@ -468,6 +468,26 @@
                         android:layout_marginTop="8dp"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <com.google.android.material.divider.MaterialDivider
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/autoDetectSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Auto-detect questions"
+                        android:textAppearance="?attr/textAppearanceBodyLarge" />
+
+                    <TextView
+                        android:id="@+id/autoDetectHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -566,7 +586,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:lineSpacingExtra="4dp"
-                        android:text="1.  Paste your Groq key and tap Test key.\n2.  Pick the quiz language.\n3.  Tap Start, allow screen capture (choose Entire screen).\n4.  Open Kahoot. When the question and answers are on screen, tap the purple ⚡ button.\n5.  Drag the button to move it. Stop it here or from the notification.\n\nThe question must show on your phone (self-paced Kahoots, or games where the host shows questions on player devices)."
+                        android:text="1.  Paste your Groq key and tap Test key.\n2.  Pick the quiz language.\n3.  Tap Start, allow screen capture (choose Entire screen).\n4.  Open Kahoot. When the question and answers are on screen, tap the purple ⚡ button.\n5.  Long-press the ⚡ button (or use the switch above) for auto-detect: new questions get answered by themselves.\n6.  Drag the button to move it. Stop it here or from the notification.\n\nThe question must show on your phone (self-paced Kahoots, or games where the host shows questions on player devices)."
                         android:textAppearance="?attr/textAppearanceBodyMedium" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

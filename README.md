@@ -28,6 +28,15 @@ Open the APK on your phone and allow "Install unknown apps" for your browser or 
    If Android 13+ says the setting is *restricted*: *Settings → Apps → Kahoot Helper → ⋮ → Allow restricted settings*, then try again.
 7. Open Kahoot. When the question and answers are visible, tap the purple ⚡ button. Drag the button to move it. Stop it from the notification.
 
+## Auto-detect (hands-free)
+
+Turn on **Auto-detect questions** in Settings, or long-press the ⚡ button (it turns green). The app then reads the screen every moment. When a new question with its answer tiles appears and stays for a moment, it asks the AI by itself:
+
+- With **Auto-tap**, it taps the answer. Fully hands-free.
+- With **Highlight**, it frames the answer for you to tap.
+
+It asks once per new question, so it uses about one Groq request per question. Long-press ⚡ again to turn it off.
+
 ## Usage card
 
 The app's **Groq usage** card shows the limits Groq sends back with every request:
