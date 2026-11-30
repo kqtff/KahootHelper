@@ -11,7 +11,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(KEY_API, v.trim()).apply()
 
     var model: String
-        get() = sp.getString(KEY_MODEL, DEFAULT_MODEL).takeUnless { it.isNullOrBlank() } ?: DEFAULT_MODEL
+        get() {
+            val saved = sp.getString(KEY_MODEL, null)
+            // Old default, retired by Groq in Aug 2026.
+            return if (saved.isNullOrBlank() || saved == "llama-3.3-70b-versatile") DEFAULT_MODEL else saved
+        }
         set(v) = sp.edit().putString(KEY_MODEL, v.trim()).apply()
 
     var autoTap: Boolean
@@ -19,7 +23,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(KEY_AUTOTAP, v).apply()
 
     companion object {
-        const val DEFAULT_MODEL = "llama-3.3-70b-versatile"
+        const val DEFAULT_MODEL = "openai/gpt-oss-120b"
         private const val KEY_API = "groq_api_key"
         private const val KEY_MODEL = "groq_model"
         private const val KEY_AUTOTAP = "auto_tap"

@@ -61,6 +61,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // The service may have switched to a different model if the saved one was retired.
+        model.setText(prefs.model)
         refreshStatus()
     }
 

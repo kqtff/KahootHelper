@@ -16,10 +16,14 @@ data class AiAnswer(
     val explanation: String,
 )
 
-class GroqException(message: String) : Exception(message)
+class GroqException(val code: Int, message: String) : Exception(message)
 
 /** Sends the OCR'd screen to Groq's OpenAI-compatible chat API and asks which block is the right answer. */
-class GroqClient(private val apiKey: String, private val model: String) {
+class GroqClient(private val apiKey: String, model: String) {
+
+    /** The model that actually answered. Can differ from the one asked for if that one is gone. */
+    var usedModel: String = model
+        private set
 
     fun answer(blocks: List<TextBlock>, screenW: Int, screenH: Int): AiAnswer {
         val screenText = buildString {
@@ -30,39 +34,90 @@ class GroqClient(private val apiKey: String, private val model: String) {
                 append(b.text.replace('\n', ' ')).append('\n')
             }
         }
+        val userMsg = "Text blocks on screen:\n$screenText"
 
+        return try {
+            chat(usedModel, userMsg)
+        } catch (e: GroqException) {
+            if (!isModelUnavailable(e)) throw e
+            // The saved model was retired or isn't available to this key: pick one that is.
+            val replacement = pickAvailableModel(exclude = usedModel)
+                ?: throw GroqException(e.code, "${e.message}\nNo other chat model found for your key.")
+            usedModel = replacement
+            chat(replacement, userMsg)
+        }
+    }
+
+    private fun isModelUnavailable(e: GroqException): Boolean {
+        val m = e.message.orEmpty().lowercase()
+        return e.code == 404 || "model" in m && (
+            "does not exist" in m || "not have access" in m || "decommissioned" in m ||
+                "deprecated" in m || "not found" in m || "not supported" in m)
+    }
+
+    private fun chat(model: String, userMsg: String, jsonMode: Boolean = true): AiAnswer {
         val body = JSONObject()
             .put("model", model)
             .put("temperature", 0)
-            .put("response_format", JSONObject().put("type", "json_object"))
             .put(
                 "messages", JSONArray()
                     .put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
-                    .put(JSONObject().put("role", "user").put("content", "Text blocks on screen:\n$screenText"))
+                    .put(JSONObject().put("role", "user").put("content", userMsg))
             )
+        if (jsonMode) body.put("response_format", JSONObject().put("type", "json_object"))
+        // Reasoning models answer faster with little reasoning; this is plenty for quiz questions.
+        if (model.startsWith("openai/gpt-oss")) body.put("reasoning_effort", "low")
 
-        val conn = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
+        return try {
+            val text = request("POST", "chat/completions", body.toString())
+            val content = JSONObject(text)
+                .getJSONArray("choices").getJSONObject(0)
+                .getJSONObject("message").getString("content")
+            parse(content)
+        } catch (e: GroqException) {
+            // Some models don't support JSON mode; the prompt already asks for JSON, so retry without it.
+            val m = e.message.orEmpty().lowercase()
+            if (jsonMode && e.code == 400 && ("response_format" in m || "json" in m)) chat(model, userMsg, false)
+            else throw e
+        }
+    }
+
+    /** Asks Groq which models this key can use and picks the best text chat model. */
+    private fun pickAvailableModel(exclude: String): String? {
+        val text = runCatching { request("GET", "models", null) }.getOrNull() ?: return null
+        val data = JSONObject(text).optJSONArray("data") ?: return null
+        val ids = (0 until data.length())
+            .mapNotNull { data.optJSONObject(it) }
+            .filter { it.optBoolean("active", true) }
+            .map { it.optString("id") }
+            .filter { it.isNotBlank() && it != exclude }
+            .filterNot { id -> NOT_CHAT.any { it in id.lowercase() } }
+        for (pref in PREFERRED) ids.firstOrNull { pref in it.lowercase() }?.let { return it }
+        return ids.firstOrNull()
+    }
+
+    private fun request(method: String, path: String, body: String?): String {
+        val conn = (URL(BASE_URL + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
             connectTimeout = 15_000
-            readTimeout = 30_000
-            doOutput = true
+            readTimeout = 45_000
             setRequestProperty("Authorization", "Bearer $apiKey")
-            setRequestProperty("Content-Type", "application/json")
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
         }
         try {
-            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (body != null) conn.outputStream.use { it.write(body.toByteArray()) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299) {
                 val msg = runCatching { JSONObject(text).getJSONObject("error").getString("message") }
                     .getOrDefault(text.take(200))
-                throw GroqException("Groq error $code: $msg")
+                throw GroqException(code, "Groq error $code: $msg")
             }
-            val content = JSONObject(text)
-                .getJSONArray("choices").getJSONObject(0)
-                .getJSONObject("message").getString("content")
-            return parse(content)
+            return text
         } finally {
             conn.disconnect()
         }
@@ -83,7 +138,13 @@ class GroqClient(private val apiKey: String, private val model: String) {
     }
 
     companion object {
-        private const val ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
+        private const val BASE_URL = "https://api.groq.com/openai/v1/"
+
+        /** Best first. Matched as substrings of model ids. */
+        private val PREFERRED = listOf("gpt-oss-120b", "qwen", "llama-4", "kimi", "gpt-oss-20b", "llama")
+
+        /** Models that aren't general text chat models. */
+        private val NOT_CHAT = listOf("whisper", "tts", "guard", "prompt-guard", "orpheus", "playai", "distil", "compound")
 
         private val SYSTEM_PROMPT = """
             You answer Kahoot quiz questions. You get the text that OCR found on a phone screenshot,

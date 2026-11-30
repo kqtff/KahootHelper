@@ -300,6 +300,8 @@ class OverlayService : Service() {
         val autoTap = prefs.autoTap
         network.execute {
             val result = runCatching { client.answer(blocks, w, h) }
+            // Remember a replacement model if the saved one was retired.
+            if (result.isSuccess && client.usedModel != prefs.model) prefs.model = client.usedModel
             main.post {
                 setBusy(false)
                 result.fold(

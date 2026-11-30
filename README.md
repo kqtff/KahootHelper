@@ -18,7 +18,7 @@ Open the APK on your phone and allow "Install unknown apps" for your browser or 
 ## Setup
 
 1. Get a free API key at <https://console.groq.com/keys> and paste it into the app.
-2. Model: the default is `llama-3.3-70b-versatile`. If Groq retires it, put any current Groq chat model name in that box.
+2. Model: the default is `openai/gpt-oss-120b`. If Groq retires the model you have set, the app picks another one your key can use and saves it.
 3. Choose **Highlight** or **Auto-tap**.
 4. Tap **Start floating button**:
    - Allow **Display over other apps**, then tap Start again.
