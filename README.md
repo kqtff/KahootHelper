@@ -19,13 +19,14 @@ Open the APK on your phone and allow "Install unknown apps" for your browser or 
 
 1. Get a free API key at <https://console.groq.com/keys> and paste it into the app.
 2. Model: the default is `openai/gpt-oss-120b`. If Groq retires the model you have set, the app picks another one your key can use and saves it.
-3. Choose **Highlight** or **Auto-tap**.
-4. Tap **Start floating button**:
+3. Pick the **quiz language**: English/Latin, Japanese, Chinese or Korean. The Japanese, Chinese and Korean options also read English.
+4. Choose **Highlight** or **Auto-tap**.
+5. Tap **Start floating button**:
    - Allow **Display over other apps**, then tap Start again.
    - Allow screen capture. On Android 14+ choose **Entire screen**, not a single app.
-5. **Auto-tap only:** tap *Turn on auto-tap in Accessibility settings* and enable **Kahoot Helper auto-tap**.
+6. **Auto-tap only:** tap *Turn on auto-tap in Accessibility settings* and enable **Kahoot Helper auto-tap**.
    If Android 13+ says the setting is *restricted*: *Settings → Apps → Kahoot Helper → ⋮ → Allow restricted settings*, then try again.
-6. Open Kahoot. When the question and answers are visible, tap the purple ⚡ button. Drag the button to move it. Stop it from the notification.
+7. Open Kahoot. When the question and answers are visible, tap the purple ⚡ button. Drag the button to move it. Stop it from the notification.
 
 ## Limits
 

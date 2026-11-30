@@ -22,7 +22,21 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_AUTOTAP, false)
         set(v) = sp.edit().putBoolean(KEY_AUTOTAP, v).apply()
 
+    /** Which script the on-screen text is in: "latin", "ja", "zh" or "ko". */
+    var ocrLanguage: String
+        get() = sp.getString(KEY_OCR, "latin") ?: "latin"
+        set(v) = sp.edit().putString(KEY_OCR, v).apply()
+
     companion object {
+        /** Codes and labels shown in the app, same order. */
+        val OCR_CODES = listOf("latin", "ja", "zh", "ko")
+        val OCR_LABELS = listOf(
+            "English / Latin letters",
+            "Japanese (日本語, also reads English)",
+            "Chinese (中文, also reads English)",
+            "Korean (한국어, also reads English)",
+        )
+        private const val KEY_OCR = "ocr_language"
         const val DEFAULT_MODEL = "openai/gpt-oss-120b"
         private const val KEY_API = "groq_api_key"
         private const val KEY_MODEL = "groq_model"

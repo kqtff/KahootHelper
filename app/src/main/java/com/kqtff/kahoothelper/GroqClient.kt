@@ -154,6 +154,8 @@ class GroqClient(private val apiKey: String, model: String) {
             in the lower half (a 2x2 grid, or two tiles for true/false). Ignore other text such as the
             player's nickname, score, timer, "Question 3 of 10", the Kahoot logo or system status bar text.
             OCR can make small spelling mistakes; read past them.
+            The quiz can be in any language (for example Japanese). Answer the question in its own language,
+            and copy the option's text into "answer_text" exactly as it appears in the block.
 
             Work out the question and the options, then choose the correct option.
             Reply with only a JSON object:

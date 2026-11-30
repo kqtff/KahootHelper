@@ -35,6 +35,10 @@ import android.widget.ImageView
 import android.widget.Toast
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -48,7 +52,17 @@ class OverlayService : Service() {
     private lateinit var wm: WindowManager
     private val main = Handler(Looper.getMainLooper())
     private val network = Executors.newSingleThreadExecutor()
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val recognizers = mutableMapOf<String, TextRecognizer>()
+
+    /** One recognizer per script; the non-Latin ones also read Latin letters. */
+    private fun recognizerFor(lang: String): TextRecognizer = recognizers.getOrPut(lang) {
+        when (lang) {
+            "ja" -> TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+            "zh" -> TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+            "ko" -> TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
+            else -> TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        }
+    }
 
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -272,7 +286,7 @@ class OverlayService : Service() {
         }
         val w = bmp.width
         val h = bmp.height
-        recognizer.process(InputImage.fromBitmap(bmp, 0))
+        recognizerFor(prefs.ocrLanguage).process(InputImage.fromBitmap(bmp, 0))
             .addOnSuccessListener { result ->
                 bmp.recycle()
                 val blocks = result.textBlocks.mapNotNull { b ->
@@ -283,7 +297,10 @@ class OverlayService : Service() {
 
                 if (blocks.isEmpty()) {
                     setBusy(false)
-                    showMessage("No text found on screen.", isError = true)
+                    showMessage(
+                        "No text found on screen. If the quiz isn't in English, pick its language in the app.",
+                        isError = true
+                    )
                     return@addOnSuccessListener
                 }
                 askAi(prefs, blocks, w, h)
@@ -423,7 +440,7 @@ class OverlayService : Service() {
         projection = null
         captureThread?.quitSafely()
         network.shutdownNow()
-        recognizer.close()
+        recognizers.values.forEach { it.close() }
         super.onDestroy()
     }
 

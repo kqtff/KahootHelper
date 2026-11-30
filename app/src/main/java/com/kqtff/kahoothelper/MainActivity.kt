@@ -13,7 +13,9 @@ import android.provider.Settings
 import android.widget.Button
 import android.widget.EditText
 import android.widget.RadioButton
+import android.widget.ArrayAdapter
 import android.widget.RadioGroup
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 
@@ -23,6 +25,7 @@ class MainActivity : Activity() {
     private lateinit var apiKey: EditText
     private lateinit var model: EditText
     private lateinit var mode: RadioGroup
+    private lateinit var ocrLanguage: Spinner
     private lateinit var status: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,6 +37,9 @@ class MainActivity : Activity() {
         model = findViewById(R.id.model)
         mode = findViewById(R.id.mode)
         status = findViewById(R.id.status)
+        ocrLanguage = findViewById(R.id.ocrLanguage)
+        ocrLanguage.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, Prefs.OCR_LABELS)
+        ocrLanguage.setSelection(Prefs.OCR_CODES.indexOf(prefs.ocrLanguage).coerceAtLeast(0))
 
         apiKey.setText(prefs.apiKey)
         model.setText(prefs.model)
@@ -75,6 +81,7 @@ class MainActivity : Activity() {
         prefs.apiKey = apiKey.text.toString()
         prefs.model = model.text.toString()
         prefs.autoTap = mode.checkedRadioButtonId == R.id.modeAutoTap
+        prefs.ocrLanguage = Prefs.OCR_CODES[ocrLanguage.selectedItemPosition.coerceIn(0, Prefs.OCR_CODES.size - 1)]
     }
 
     private fun start() {

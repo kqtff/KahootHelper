@@ -11,8 +11,8 @@ android {
         applicationId = "com.kqtff.kahoothelper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     signingConfigs {
@@ -44,4 +44,7 @@ android {
 dependencies {
     // On-device text recognition (Latin script model bundled in the APK, works offline).
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
 }
