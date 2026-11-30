@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="header">#46178F</color>
+    <color name="header_dark">#2E0E63</color>
+    <color name="brand">#5B2BB5</color>
+    <color name="on_brand">#FFFFFF</color>
+    <color name="brand_container">#EADDFF</color>
+    <color name="on_brand_container">#21005D</color>
+    <color name="screen_bg">#F4F1FA</color>
+    <color name="good">#1E8E3E</color>
+    <color name="warn">#E37400</color>
+    <color name="bad">#D93025</color>
+    <color name="kahoot_red">#E21B3C</color>
+    <color name="kahoot_blue">#1368CE</color>
+    <color name="kahoot_yellow">#D89E00</color>
+    <color name="kahoot_green">#26890C</color>
+</resources>

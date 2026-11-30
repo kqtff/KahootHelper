@@ -28,6 +28,16 @@ Open the APK on your phone and allow "Install unknown apps" for your browser or 
    If Android 13+ says the setting is *restricted*: *Settings → Apps → Kahoot Helper → ⋮ → Allow restricted settings*, then try again.
 7. Open Kahoot. When the question and answers are visible, tap the purple ⚡ button. Drag the button to move it. Stop it from the notification.
 
+## Usage card
+
+The app's **Groq usage** card shows the limits Groq sends back with every request:
+
+- **Requests left today**: your daily request allowance, and when it refills.
+- **Tokens left this minute**: the per-minute token allowance.
+- How many questions you've answered today and in total, plus the last answer.
+
+Tap **Refresh** (or **Test key**) to send one tiny request and update the numbers. The floating answer card also shows how many requests you have left.
+
 ## Limits
 
 - Text only: OCR can't read answers that are only pictures.

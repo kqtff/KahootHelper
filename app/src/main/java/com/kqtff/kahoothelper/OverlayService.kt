@@ -303,6 +303,7 @@ class OverlayService : Service() {
                     )
                     return@addOnSuccessListener
                 }
+                showPanel(null, "Thinking…", "Asking the AI about this question", null, HighlightView.Kind.INFO, 30_000)
                 askAi(prefs, blocks, w, h)
             }
             .addOnFailureListener { e ->
@@ -319,51 +320,71 @@ class OverlayService : Service() {
             val result = runCatching { client.answer(blocks, w, h) }
             // Remember a replacement model if the saved one was retired.
             if (result.isSuccess && client.usedModel != prefs.model) prefs.model = client.usedModel
+            client.lastLimits?.let { prefs.saveLimits(it) }
+            result.getOrNull()?.let { if (it.answerText.isNotBlank()) prefs.recordAnswer(it.answerText) }
+            val footer = usageLine(client.lastLimits)
             main.post {
                 setBusy(false)
                 result.fold(
-                    onSuccess = { handleAnswer(it, blocks, autoTap) },
+                    onSuccess = { handleAnswer(it, blocks, autoTap, footer) },
                     onFailure = { showMessage(it.message ?: "Request failed", isError = true) }
                 )
             }
         }
     }
 
-    private fun handleAnswer(ans: AiAnswer, blocks: List<TextBlock>, autoTap: Boolean) {
+    /** "1,234 of 1,000 requests left today", or null if Groq sent no limits. */
+    private fun usageLine(l: RateLimits?): String? {
+        val left = l?.requestsRemaining ?: return null
+        val limit = l.requestsLimit
+        return if (limit != null) "%,d of %,d requests left".format(left, limit) else "%,d requests left".format(left)
+    }
+
+    private fun handleAnswer(ans: AiAnswer, blocks: List<TextBlock>, autoTap: Boolean, footer: String?) {
         val block = blocks.firstOrNull { it.id == ans.answerId }
         if (block == null) {
             val why = ans.explanation.ifBlank { "Couldn't find the answer options on screen." }
-            val text = if (ans.answerText.isNotBlank()) "AI says: ${ans.answerText}\n$why" else why
-            showMessage(text, isError = ans.answerText.isBlank())
+            if (ans.answerText.isNotBlank()) {
+                showPanel(null, ans.answerText, "Couldn't find this option on screen. $why", footer, HighlightView.Kind.INFO)
+            } else {
+                showPanel(null, "No answer", why, footer, HighlightView.Kind.ERROR)
+            }
             return
         }
 
-        val label = buildString {
-            append("✓ ").append(ans.answerText.ifBlank { block.text })
-            if (ans.explanation.isNotBlank()) append("\n").append(ans.explanation)
-        }
+        val title = ans.answerText.ifBlank { block.text }
+        val body = ans.explanation.takeIf { it.isNotBlank() }
 
         if (!autoTap) {
-            showHighlight(block.box, label, isError = false)
+            showPanel(block.box, title, body, footer, HighlightView.Kind.ANSWER)
             return
         }
         val tapper = TapService.instance
         if (tapper == null) {
-            showHighlight(block.box, "$label\n(Auto-tap is off: turn on Kahoot Helper in Accessibility settings.)", false)
+            showPanel(
+                block.box, title, "Auto-tap is off: turn on Kahoot Helper in Accessibility settings.",
+                footer, HighlightView.Kind.ANSWER
+            )
             return
         }
         tapper.tap(block.box.exactCenterX(), block.box.exactCenterY()) { ok ->
             main.post {
-                showHighlight(block.box, if (ok) "Tapped: $label" else "$label\n(Tap failed, tap it yourself.)", false)
+                if (ok) showPanel(block.box, title, listOfNotNull("Tapped for you.", body).joinToString(" "), footer, HighlightView.Kind.ANSWER)
+                else showPanel(block.box, title, "Auto-tap failed, tap it yourself.", footer, HighlightView.Kind.ANSWER)
             }
         }
     }
 
     // ---------- Highlight / messages ----------
 
-    private fun showMessage(text: String, isError: Boolean) = showHighlight(null, text, isError)
+    private fun showMessage(text: String, isError: Boolean) =
+        showPanel(null, if (isError) "Problem" else "Info", text, null,
+            if (isError) HighlightView.Kind.ERROR else HighlightView.Kind.INFO)
 
-    private fun showHighlight(target: Rect?, text: String, isError: Boolean) {
+    private fun showPanel(
+        target: Rect?, title: String, body: String?, footer: String?, kind: HighlightView.Kind,
+        durationMs: Long = if (kind == HighlightView.Kind.ERROR) 5000 else 9000,
+    ) {
         removeHighlight()
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, overlayType(),
@@ -380,13 +401,13 @@ class OverlayService : Service() {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-        val v = HighlightView(this, target, text, isError)
+        val v = HighlightView(this, target, title, body, footer, kind)
         try {
             wm.addView(v, params)
             highlight = v
-            main.postDelayed(hideHighlight, if (isError) 4000 else 8000)
+            main.postDelayed(hideHighlight, durationMs)
         } catch (e: Exception) {
-            Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, listOfNotNull(title, body).joinToString("\n"), Toast.LENGTH_LONG).show()
         }
     }
 

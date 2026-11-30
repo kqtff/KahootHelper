@@ -25,6 +25,10 @@ class GroqClient(private val apiKey: String, model: String) {
     var usedModel: String = model
         private set
 
+    /** Rate-limit info from the most recent response that carried it. */
+    var lastLimits: RateLimits? = null
+        private set
+
     fun answer(blocks: List<TextBlock>, screenW: Int, screenH: Int): AiAnswer {
         val screenText = buildString {
             for (b in blocks) {
@@ -35,16 +39,24 @@ class GroqClient(private val apiKey: String, model: String) {
             }
         }
         val userMsg = "Text blocks on screen:\n$screenText"
+        return withModelFallback { m -> parse(completion(m, SYSTEM_PROMPT, userMsg, jsonMode = true, maxTokens = null)) }
+    }
 
+    /** A tiny request to check the key and model work, and to read the current limits. */
+    fun ping() {
+        withModelFallback { m -> completion(m, "Reply with OK.", "OK?", jsonMode = false, maxTokens = 16) }
+    }
+
+    /** Runs [call] with the current model; if Groq says that model is gone, picks another and retries once. */
+    private fun <T> withModelFallback(call: (String) -> T): T {
         return try {
-            chat(usedModel, userMsg)
+            call(usedModel)
         } catch (e: GroqException) {
             if (!isModelUnavailable(e)) throw e
-            // The saved model was retired or isn't available to this key: pick one that is.
             val replacement = pickAvailableModel(exclude = usedModel)
                 ?: throw GroqException(e.code, "${e.message}\nNo other chat model found for your key.")
             usedModel = replacement
-            chat(replacement, userMsg)
+            call(replacement)
         }
     }
 
@@ -55,30 +67,33 @@ class GroqClient(private val apiKey: String, model: String) {
                 "deprecated" in m || "not found" in m || "not supported" in m)
     }
 
-    private fun chat(model: String, userMsg: String, jsonMode: Boolean = true): AiAnswer {
+    /** Returns the reply text. */
+    private fun completion(
+        model: String, system: String, user: String, jsonMode: Boolean, maxTokens: Int?,
+    ): String {
         val body = JSONObject()
             .put("model", model)
             .put("temperature", 0)
             .put(
                 "messages", JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
-                    .put(JSONObject().put("role", "user").put("content", userMsg))
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", user))
             )
         if (jsonMode) body.put("response_format", JSONObject().put("type", "json_object"))
+        if (maxTokens != null) body.put("max_tokens", maxTokens)
         // Reasoning models answer faster with little reasoning; this is plenty for quiz questions.
         if (model.startsWith("openai/gpt-oss")) body.put("reasoning_effort", "low")
 
         return try {
             val text = request("POST", "chat/completions", body.toString())
-            val content = JSONObject(text)
-                .getJSONArray("choices").getJSONObject(0)
-                .getJSONObject("message").getString("content")
-            parse(content)
+            JSONObject(text).getJSONArray("choices").getJSONObject(0)
+                .getJSONObject("message").optString("content")
         } catch (e: GroqException) {
             // Some models don't support JSON mode; the prompt already asks for JSON, so retry without it.
             val m = e.message.orEmpty().lowercase()
-            if (jsonMode && e.code == 400 && ("response_format" in m || "json" in m)) chat(model, userMsg, false)
-            else throw e
+            if (jsonMode && e.code == 400 && ("response_format" in m || "json" in m)) {
+                completion(model, system, user, false, maxTokens)
+            } else throw e
         }
     }
 
@@ -110,9 +125,15 @@ class GroqClient(private val apiKey: String, model: String) {
         try {
             if (body != null) conn.outputStream.use { it.write(body.toByteArray()) }
             val code = conn.responseCode
+            RateLimits.fromHeaders { conn.getHeaderField(it) }?.let { lastLimits = it }
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299) {
+                if (code == 429) {
+                    val wait = conn.getHeaderField("retry-after")?.let { "Try again in ${it}s." } ?: "Wait a bit and try again."
+                    throw GroqException(429, "Groq usage limit reached. $wait")
+                }
+                if (code == 401) throw GroqException(401, "Groq says the API key is wrong. Check it in the app.")
                 val msg = runCatching { JSONObject(text).getJSONObject("error").getString("message") }
                     .getOrDefault(text.take(200))
                 throw GroqException(code, "Groq error $code: $msg")

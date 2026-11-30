@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="header">#2E0E63</color>
+    <color name="header_dark">#1C0840</color>
+    <color name="brand">#CFBCFF</color>
+    <color name="on_brand">#381E72</color>
+    <color name="brand_container">#4F378B</color>
+    <color name="on_brand_container">#EADDFF</color>
+    <color name="screen_bg">#141218</color>
+    <color name="good">#6DD58C</color>
+    <color name="warn">#FFB95C</color>
+    <color name="bad">#FF8A80</color>
+</resources>
