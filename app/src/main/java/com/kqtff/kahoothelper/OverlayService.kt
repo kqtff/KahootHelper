@@ -305,9 +305,10 @@ class OverlayService : Service() {
         }
         val w = bmp.width
         val h = bmp.height
+        val photo = if (prefs.usePhotos) shrink(bmp) else null
         readText(prefs, bmp,
             onSuccess = { blocks ->
-                if (blocks.isEmpty()) {
+                if (blocks.isEmpty() && photo == null) {
                     setBusy(false)
                     showMessage(
                         "No text found on screen. If the quiz isn't in English, pick its language in the app.",
@@ -317,10 +318,11 @@ class OverlayService : Service() {
                     // Don't ask again automatically about the screen we just answered by hand.
                     lastHandledSig = signature(blocks)
                     showThinking()
-                    askAi(prefs, blocks, w, h, auto = false)
+                    askAi(prefs, blocks, w, h, auto = false, photo = photo)
                 }
             },
             onFailure = { e ->
+                photo?.recycle()
                 setBusy(false)
                 showMessage("Text recognition failed: ${e.message}", isError = true)
             })
@@ -397,9 +399,12 @@ class OverlayService : Service() {
         val bmp = grabScreen() ?: run { scheduleScan(); return }
         val w = bmp.width
         val h = bmp.height
+        // Kept only if this scan ends up asking the AI.
+        val photo = if (prefs.usePhotos) shrink(bmp) else null
         readText(prefs, bmp,
             onSuccess = { blocks ->
                 if (!autoOn || busy || highlight != null) {
+                    photo?.recycle()
                     scheduleScan()
                     return@readText
                 }
@@ -407,7 +412,7 @@ class OverlayService : Service() {
                 val handled = lastHandledSig
                 val pending = pendingSig
                 when {
-                    !looksLikeQuestion(blocks, h) -> pendingSig = null
+                    !looksLikeQuestion(blocks, h, photo != null) -> pendingSig = null
                     handled != null && similar(handled, sig) -> pendingSig = null
                     pending == null || !similar(pending, sig) -> pendingSig = sig
                     else -> {
@@ -415,13 +420,17 @@ class OverlayService : Service() {
                         pendingSig = null
                         setBusy(true)
                         showThinking()
-                        askAi(prefs, blocks, w, h, auto = true)
+                        askAi(prefs, blocks, w, h, auto = true, photo = photo)
                         return@readText // askAi schedules the next scan when it's done
                     }
                 }
+                photo?.recycle()
                 scheduleScan()
             },
-            onFailure = { scheduleScan() })
+            onFailure = {
+                photo?.recycle()
+                scheduleScan()
+            })
     }
 
     /** Text that identifies a screen, ignoring things that tick (timer, score). */
@@ -438,18 +447,39 @@ class OverlayService : Service() {
     }
 
     /** A question screen has some text up top and at least two answer tiles in the lower part. */
-    private fun looksLikeQuestion(blocks: List<TextBlock>, screenH: Int): Boolean {
+    private fun looksLikeQuestion(blocks: List<TextBlock>, screenH: Int, withPhotos: Boolean): Boolean {
         val meaningful = blocks.filter { b -> b.text.trim().length >= 1 && b.text.any { it.isLetterOrDigit() } }
+        if (withPhotos) {
+            // Answer tiles may be pictures, so only ask for a question near the top and something below it.
+            val upper = meaningful.count { it.box.centerY() < screenH * 0.75 }
+            return meaningful.size >= 2 && upper >= 1
+        }
         if (meaningful.size < 3) return false
         val lower = meaningful.count { it.box.centerY() > screenH * 0.45 }
         return lower >= 2
     }
 
-    private fun askAi(prefs: Prefs, blocks: List<TextBlock>, w: Int, h: Int, auto: Boolean) {
+    /** A smaller copy of the screenshot for photo reading (fewer tokens, faster upload). */
+    private fun shrink(bmp: Bitmap): Bitmap {
+        val targetW = 720
+        if (bmp.width <= targetW) return bmp.copy(Bitmap.Config.ARGB_8888, false)
+        val h = (bmp.height.toLong() * targetW / bmp.width).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bmp, targetW, h, true)
+    }
+
+    private fun toJpegBase64(bmp: Bitmap): String {
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 75, out)
+        return android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    }
+
+    private fun askAi(prefs: Prefs, blocks: List<TextBlock>, w: Int, h: Int, auto: Boolean, photo: Bitmap? = null) {
         val client = GroqClient(prefs.apiKey, prefs.model)
         val autoTap = prefs.autoTap
         network.execute {
-            val result = runCatching { client.answer(blocks, w, h) }
+            val image = photo?.let { p -> runCatching { toJpegBase64(p) }.getOrNull().also { p.recycle() } }
+            val result = runCatching { client.answer(blocks, w, h, image, prefs.visionModel) }
+            client.usedVisionModel?.let { if (it != prefs.visionModel) prefs.visionModel = it }
             // Remember a replacement model if the saved one was retired.
             if (result.isSuccess && client.usedModel != prefs.model) prefs.model = client.usedModel
             client.lastLimits?.let { prefs.saveLimits(it) }
@@ -460,7 +490,7 @@ class OverlayService : Service() {
                 val ans = result.getOrNull()
                 when {
                     // Auto-detect guessed wrong (not a question screen): stay quiet.
-                    auto && ans != null && ans.answerId < 0 -> removeHighlight()
+                    auto && ans != null && ans.answerId < 0 && ans.tapX == null -> removeHighlight()
                     ans != null -> handleAnswer(ans, blocks, autoTap, footer)
                     else -> showMessage(result.exceptionOrNull()?.message ?: "Request failed", isError = true)
                 }
@@ -478,7 +508,17 @@ class OverlayService : Service() {
 
     private fun handleAnswer(ans: AiAnswer, blocks: List<TextBlock>, autoTap: Boolean, footer: String?) {
         val block = blocks.firstOrNull { it.id == ans.answerId }
-        if (block == null) {
+        // Photo reading: a picture tile has no text block, so use the position the AI gave.
+        val box: Rect? = block?.box ?: run {
+            val x = ans.tapX ?: return@run null
+            val y = ans.tapY ?: return@run null
+            val cx = (x / 100f * screenW).toInt()
+            val cy = (y / 100f * screenH).toInt()
+            val hw = screenW / 5
+            val hh = screenH / 16
+            Rect(cx - hw, cy - hh, cx + hw, cy + hh)
+        }
+        if (box == null) {
             val why = ans.explanation.ifBlank { "Couldn't find the answer options on screen." }
             if (ans.answerText.isNotBlank()) {
                 showPanel(null, ans.answerText, "Couldn't find this option on screen. $why", footer, HighlightView.Kind.INFO)
@@ -488,25 +528,25 @@ class OverlayService : Service() {
             return
         }
 
-        val title = ans.answerText.ifBlank { block.text }
+        val title = ans.answerText.ifBlank { block?.text ?: "This one" }
         val body = ans.explanation.takeIf { it.isNotBlank() }
 
         if (!autoTap) {
-            showPanel(block.box, title, body, footer, HighlightView.Kind.ANSWER)
+            showPanel(box, title, body, footer, HighlightView.Kind.ANSWER)
             return
         }
         val tapper = TapService.instance
         if (tapper == null) {
             showPanel(
-                block.box, title, "Auto-tap is off: turn on Kahoot Helper in Accessibility settings.",
+                box, title, "Auto-tap is off: turn on Kahoot Helper in Accessibility settings.",
                 footer, HighlightView.Kind.ANSWER
             )
             return
         }
-        tapper.tap(block.box.exactCenterX(), block.box.exactCenterY()) { ok ->
+        tapper.tap(box.exactCenterX(), box.exactCenterY()) { ok ->
             main.post {
-                if (ok) showPanel(block.box, title, listOfNotNull("Tapped for you.", body).joinToString(" "), footer, HighlightView.Kind.ANSWER)
-                else showPanel(block.box, title, "Auto-tap failed, tap it yourself.", footer, HighlightView.Kind.ANSWER)
+                if (ok) showPanel(box, title, listOfNotNull("Tapped for you.", body).joinToString(" "), footer, HighlightView.Kind.ANSWER)
+                else showPanel(box, title, "Auto-tap failed, tap it yourself.", footer, HighlightView.Kind.ANSWER)
             }
         }
     }

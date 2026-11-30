@@ -14,6 +14,9 @@ data class AiAnswer(
     val answerId: Int,
     val answerText: String,
     val explanation: String,
+    /** Where to tap, as a percentage of screen width/height. Only from photo reading. */
+    val tapX: Float? = null,
+    val tapY: Float? = null,
 )
 
 class GroqException(val code: Int, message: String) : Exception(message)
@@ -25,11 +28,22 @@ class GroqClient(private val apiKey: String, model: String) {
     var usedModel: String = model
         private set
 
+    /** The vision model that answered, when a screenshot was sent. */
+    var usedVisionModel: String? = null
+        private set
+
     /** Rate-limit info from the most recent response that carried it. */
     var lastLimits: RateLimits? = null
         private set
 
-    fun answer(blocks: List<TextBlock>, screenW: Int, screenH: Int): AiAnswer {
+    /**
+     * @param imageJpegBase64 if not null, the screenshot is sent too (photo reading) to a vision model:
+     *   [visionModel] if it works, otherwise one picked from the models this key can use.
+     */
+    fun answer(
+        blocks: List<TextBlock>, screenW: Int, screenH: Int,
+        imageJpegBase64: String? = null, visionModel: String? = null,
+    ): AiAnswer {
         val screenText = buildString {
             for (b in blocks) {
                 val cx = b.box.centerX() * 100 / screenW.coerceAtLeast(1)
@@ -38,8 +52,51 @@ class GroqClient(private val apiKey: String, model: String) {
                 append(b.text.replace('\n', ' ')).append('\n')
             }
         }
-        val userMsg = "Text blocks on screen:\n$screenText"
-        return withModelFallback { m -> parse(completion(m, SYSTEM_PROMPT, userMsg, jsonMode = true, maxTokens = null)) }
+        val userMsg = "Text blocks on screen:\n${screenText.ifBlank { "(no text found)\n" }}"
+        if (imageJpegBase64 == null) {
+            return withModelFallback { m -> parse(completion(m, SYSTEM_PROMPT, userMsg, jsonMode = true, maxTokens = null)) }
+        }
+
+        val content = JSONArray()
+            .put(JSONObject().put("type", "text").put("text", userMsg))
+            .put(
+                JSONObject().put("type", "image_url").put(
+                    "image_url", JSONObject().put("url", "data:image/jpeg;base64,$imageJpegBase64")
+                )
+            )
+        val candidates = buildList {
+            visionModel?.takeIf { it.isNotBlank() }?.let { add(it) }
+            addAll(listVisionModels().filter { it != visionModel })
+        }.take(4)
+        if (candidates.isEmpty()) throw GroqException(0, "No photo-reading (vision) model is available for your key.")
+
+        var last: GroqException? = null
+        for (m in candidates) {
+            try {
+                val ans = parse(completion(m, SYSTEM_PROMPT + "\n\n" + VISION_EXTRA, content, jsonMode = true, maxTokens = null))
+                usedVisionModel = m
+                return ans
+            } catch (e: GroqException) {
+                // Wrong key or out of quota won't get better with another model.
+                if (e.code == 401 || e.code == 429) throw e
+                last = e
+            }
+        }
+        throw last ?: GroqException(0, "Photo reading failed.")
+    }
+
+    /** Models this key can use that probably accept images, best guess first. */
+    private fun listVisionModels(): List<String> {
+        val text = runCatching { request("GET", "models", null) }.getOrNull() ?: return emptyList()
+        val data = JSONObject(text).optJSONArray("data") ?: return emptyList()
+        val ids = (0 until data.length())
+            .mapNotNull { data.optJSONObject(it) }
+            .filter { it.optBoolean("active", true) }
+            .map { it.optString("id") }
+            .filter { it.isNotBlank() }
+            .filterNot { id -> NOT_CHAT.any { it in id.lowercase() } }
+        return ids.filter { id -> VISION_HINTS.any { it in id.lowercase() } }
+            .sortedBy { id -> VISION_HINTS.indexOfFirst { it in id.lowercase() } }
     }
 
     /** A tiny request to check the key and model work, and to read the current limits. */
@@ -69,7 +126,7 @@ class GroqClient(private val apiKey: String, model: String) {
 
     /** Returns the reply text. */
     private fun completion(
-        model: String, system: String, user: String, jsonMode: Boolean, maxTokens: Int?,
+        model: String, system: String, user: Any, jsonMode: Boolean, maxTokens: Int?,
     ): String {
         val body = JSONObject()
             .put("model", model)
@@ -155,7 +212,14 @@ class GroqClient(private val apiKey: String, model: String) {
             answerId = o.optInt("answer_id", -1),
             answerText = o.optString("answer_text"),
             explanation = o.optString("explanation"),
+            tapX = percent(o, "tap_x"),
+            tapY = percent(o, "tap_y"),
         )
+    }
+
+    private fun percent(o: JSONObject, key: String): Float? {
+        val v = o.optDouble(key, Double.NaN)
+        return if (v.isNaN() || v < 0 || v > 100) null else v.toFloat()
     }
 
     companion object {
@@ -166,6 +230,19 @@ class GroqClient(private val apiKey: String, model: String) {
 
         /** Models that aren't general text chat models. */
         private val NOT_CHAT = listOf("whisper", "tts", "guard", "prompt-guard", "orpheus", "playai", "distil", "compound")
+
+        /** Substrings of model ids that usually mean "accepts images". Best first. */
+        private val VISION_HINTS = listOf("vision", "-vl", "scout", "maverick", "llama-4", "qwen3.8", "qwen3.6", "qwen3.5", "muse", "gemma-3", "llava", "qwen")
+
+        private val VISION_EXTRA = """
+            You also get the screenshot itself. Use it: the question may refer to the picture, and some
+            answer tiles may be pictures with little or no text. Kahoot tiles are coloured: red triangle,
+            blue diamond, yellow circle, green square.
+            Always also include "tap_x" and "tap_y": the centre of the correct answer tile, as a percentage
+            of the screenshot's width and height (0-100). If the correct option has no text block, use
+            "answer_id": -1, describe the option briefly in "answer_text" (e.g. "Blue diamond: the cat photo"),
+            and still give "tap_x" and "tap_y".
+        """.trimIndent()
 
         private val SYSTEM_PROMPT = """
             You answer Kahoot quiz questions. You get the text that OCR found on a phone screenshot,
