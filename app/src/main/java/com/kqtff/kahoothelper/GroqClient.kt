@@ -127,7 +127,7 @@ class GroqClient(private val apiKey: String, model: String) {
         val cleaned = content.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
         val start = cleaned.indexOf('{')
         val end = cleaned.lastIndexOf('}')
-        if (start < 0 || end <= start) throw GroqException("AI reply was not JSON: ${content.take(120)}")
+        if (start < 0 || end <= start) throw GroqException(0, "AI reply was not JSON: ${content.take(120)}")
         val o = JSONObject(cleaned.substring(start, end + 1))
         return AiAnswer(
             question = o.optString("question"),
