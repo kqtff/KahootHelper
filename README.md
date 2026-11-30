@@ -6,6 +6,20 @@ How it works: tap the button → the app takes a screenshot → ML Kit reads the
 
 > The question has to be **on your phone screen**. In a normal live Kahoot the phone only shows coloured shapes. This works for self-paced or student-paced Kahoots, and games where the host turned on showing questions on player devices.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/app.jpg" width="260" alt="Main screen: start button, Groq usage with requests and tokens left, answers today and all time">
+  &nbsp;
+  <img src="docs/screenshots/answer-stomach.jpg" width="260" alt="Japanese question about the stomach answered and auto-tapped correctly">
+  &nbsp;
+  <img src="docs/screenshots/answer-stem.jpg" width="260" alt="Japanese question about the plant stem answered and auto-tapped correctly">
+</p>
+
+<p align="center">
+  <b>Main screen</b> with Groq usage &nbsp;·&nbsp; <b>Japanese quiz, auto-tapped</b> (食べたものを栄養に変える) &nbsp;·&nbsp; <b>Auto-tapped again</b> (くき)
+</p>
+
 ## Download
 
 Every push to `main` builds the APK in GitHub Actions:
