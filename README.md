@@ -37,12 +37,6 @@ Turn on **Auto-detect questions** in Settings, or long-press the ⚡ button (it 
 
 It asks once per new question, so it uses about one Groq request per question. Long-press ⚡ again to turn it off.
 
-## Read photos too
-
-Turn on **Read photos too** in Settings to send a small screenshot (720 px wide) with each question to one of Groq's vision models. The app picks one your key can use and remembers it. The AI can then use the question's picture, and answer tiles that are only pictures. For those, it gives the tile's position on screen and the app taps there.
-
-It costs about 1,000 extra tokens per question and is a little slower. Free vision models can also be less accurate, so it's off by default.
-
 ## Usage card
 
 The app's **Groq usage** card shows the limits Groq sends back with every request:

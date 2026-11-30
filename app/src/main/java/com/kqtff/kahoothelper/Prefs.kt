@@ -29,16 +29,6 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_AUTO_DETECT, false)
         set(v) = sp.edit().putBoolean(KEY_AUTO_DETECT, v).apply()
 
-    /** Also send the screenshot to a vision model, so pictures are understood too. */
-    var usePhotos: Boolean
-        get() = sp.getBoolean(KEY_PHOTOS, false)
-        set(v) = sp.edit().putBoolean(KEY_PHOTOS, v).apply()
-
-    /** The vision model that last worked ("" = pick automatically). */
-    var visionModel: String
-        get() = sp.getString("vision_model", "") ?: ""
-        set(v) = sp.edit().putString("vision_model", v.trim()).apply()
-
     /** Which script the on-screen text is in: "latin", "ja", "zh" or "ko". */
     var ocrLanguage: String
         get() = sp.getString(KEY_OCR, "latin") ?: "latin"
@@ -105,6 +95,5 @@ class Prefs(context: Context) {
         private const val KEY_MODEL = "groq_model"
         private const val KEY_AUTOTAP = "auto_tap"
         const val KEY_AUTO_DETECT = "auto_detect"
-        const val KEY_PHOTOS = "use_photos"
     }
 }

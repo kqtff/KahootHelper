@@ -56,8 +56,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modeHint: TextView
     private lateinit var autoDetect: MaterialSwitch
     private lateinit var autoDetectHint: TextView
-    private lateinit var photos: MaterialSwitch
-    private lateinit var photosHint: TextView
 
     private lateinit var permOverlay: TextView
     private lateinit var permOverlayButton: MaterialButton
@@ -105,8 +103,6 @@ class MainActivity : AppCompatActivity() {
         modeHint = findViewById(R.id.modeHint)
         autoDetect = findViewById(R.id.autoDetectSwitch)
         autoDetectHint = findViewById(R.id.autoDetectHint)
-        photos = findViewById(R.id.photosSwitch)
-        photosHint = findViewById(R.id.photosHint)
         permOverlay = findViewById(R.id.permOverlay)
         permOverlayButton = findViewById(R.id.permOverlayButton)
         permTapRow = findViewById(R.id.permTapRow)
@@ -140,12 +136,6 @@ class MainActivity : AppCompatActivity() {
         autoDetect.isChecked = prefs.autoDetect
         autoDetect.setOnCheckedChangeListener { _, checked ->
             if (prefs.autoDetect != checked) prefs.autoDetect = checked
-            refreshStatus()
-        }
-
-        photos.isChecked = prefs.usePhotos
-        photos.setOnCheckedChangeListener { _, checked ->
-            prefs.usePhotos = checked
             refreshStatus()
         }
 
@@ -298,13 +288,6 @@ class MainActivity : AppCompatActivity() {
             running -> "Open Kahoot and tap the ⚡ button on a question"
             else -> startHint.text
         }
-
-        val vm = prefs.visionModel
-        photosHint.text = if (photos.isChecked) {
-            "Sends a small screenshot with each question, so the AI sees pictures and picture-only " +
-                "answers. Uses about 1,000 more tokens per question and is a bit slower. " +
-                "Model: ${vm.ifBlank { "picked automatically" }}"
-        } else "Off: only the text on screen is sent (fastest, fewest tokens)."
 
         val overlayOk = Settings.canDrawOverlays(this)
         setPermRow(permOverlay, permOverlayButton, "Display over other apps", overlayOk)
