@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Floating button: a purple circle with a white lightning bolt. No text, so OCR ignores it. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="#46178F" />
+            <stroke android:width="2dp" android:color="#FFFFFF" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/bolt" android:gravity="center"
+        android:width="26dp" android:height="26dp" />
+</layer-list>

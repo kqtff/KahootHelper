@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Kahoot Helper</string>
+    <string name="tap_service_label">Kahoot Helper auto-tap</string>
+    <string name="tap_service_description">Lets Kahoot Helper tap the answer the AI picked, when Auto-tap mode is on. It only performs a single tap when you press the floating button. It does not read the content of other apps.</string>
+</resources>
